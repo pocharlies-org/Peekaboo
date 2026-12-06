@@ -77,6 +77,13 @@ struct MCPToolExecutionPolicyTests {
             .init(tool: "browser", arguments: ["action": "network", "page_id": 1]),
             .init(tool: "browser", arguments: ["action": "network", "page_id": 1, "request_id": 0]),
             .init(tool: "browser", arguments: ["action": "screenshot", "page_id": 1, "uid": "1_0"]),
+            .init(tool: "browser", arguments: ["action": "screenshot", "page_id": 1, "full_page": true]),
+            .init(tool: "browser", arguments: [
+                "action": "call",
+                "mcp_tool": "take_screenshot",
+                "page_id": 1,
+                "mcp_args_json": #"{"omitBackground":true,"fullPage":true}"#,
+            ]),
             .init(tool: "browser", arguments: ["action": "new_page", "background": false]),
             .init(tool: "browser", arguments: [
                 "action": "call",
@@ -206,11 +213,6 @@ struct MCPToolExecutionPolicyTests {
                 "request_id": 1,
             ]),
             .init(tool: "browser", arguments: [
-                "action": "screenshot",
-                "page_id": 1,
-                "full_page": true,
-            ]),
-            .init(tool: "browser", arguments: [
                 "action": "performance_trace",
                 "page_id": 1,
                 "trace_action": "start",
@@ -220,6 +222,12 @@ struct MCPToolExecutionPolicyTests {
                 "mcp_tool": "emulate",
                 "page_id": 1,
                 "mcp_args_json": #"{"colorScheme":"dark"}"#,
+            ]),
+            .init(tool: "browser", arguments: [
+                "action": "call",
+                "mcp_tool": "take_screenshot",
+                "page_id": 1,
+                "mcp_args_json": #"{"omitBackground":true}"#,
             ]),
             .init(tool: "browser", arguments: [
                 "action": "call",

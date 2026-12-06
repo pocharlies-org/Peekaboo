@@ -51,9 +51,9 @@ peekaboo see --app Finder --json
 
 That is the core loop: observe the current screen, choose an element from the result, and act on it.
 
-## What's new in 4.9.9
+## What's new in 4.9.11
 
-Peekaboo 4.9.9 is a fix release. Peekaboo.app no longer crashes when a Bridge client inspects the app's own Settings window. `action` can now invoke UIKit and Mac Catalyst custom accessibility actions by their title, fresh `see` accepts localized Chrome profile window titles, and exact-window target-change failures now include a typed JSON diagnostic saying which check failed and how. In the Mac app, Ollama model discovery refreshes when its base URL changes, Settings is found by its identity instead of its window title, and Launch at Login stays off until macOS approves it.
+Peekaboo 4.9.11 is a fix release. `window close --foreground` on a minimized window now closes it through the window's own close button after restoring it, instead of sending Cmd-W, which could reach a different or hidden window of the same app. `app switch --verify` confirms the exact process it activated, `peekaboo mcp` shuts down cleanly on SIGTERM and SIGINT, `capture --highlight-changes` boxes land on the right region of saved frames again, `dialog file` no longer mistakes an untouched existing file for a completed save, and `dialog file --path` waits for macOS 27's slower Go to Folder sheet. Browser automation moves to the audited Chrome DevTools MCP 1.15.0 with no new tools enabled, the app updater moves to Sparkle 2.10.1, and AXorcist, the Swift package locks, Node 26.14.0 and pnpm 11.29.0 are refreshed.
 
 ## Automate an app
 
