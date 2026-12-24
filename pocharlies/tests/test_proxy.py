@@ -7,8 +7,10 @@ import json
 import os
 import socket
 import socketserver
+import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -234,6 +236,79 @@ class ProxyWithoutDaemon(unittest.TestCase):
             res = self.c.call(name)
             self.assertTrue(res["isError"])
             self.assertIn("desktop-mcp daemon", res["content"][0]["text"])
+
+
+
+class UnixSockets(unittest.TestCase):
+    """$DESKTOP_MCP_SOCKET_DIR: exec_host and the proxy speak Unix sockets, no TCP."""
+
+    def start_host(self, directory):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        env = dict(os.environ, DESKTOP_MCP_SOCKET_DIR=directory, PEEKABOO_EXEC_PORT=str(port))
+        host = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(HERE), "exec_host.py")],
+                                env=env, stderr=subprocess.DEVNULL)
+        self.addCleanup(host.wait)
+        self.addCleanup(host.kill)
+        return host, port
+
+    def test_exec_host_listens_on_a_private_socket_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = os.path.join(tmp, "run")
+            path = os.path.join(directory, "exec.sock")
+            _, port = self.start_host(directory)
+            end = time.time() + 10
+            while True:
+                try:
+                    with socket.socket(socket.AF_UNIX) as s:
+                        s.connect(path)
+                    break
+                except OSError:
+                    self.assertLess(time.time(), end, "no socket")
+                    time.sleep(0.05)
+            self.assertEqual(stat.S_IMODE(os.stat(directory).st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            with socket.socket() as s:
+                self.assertNotEqual(s.connect_ex(("127.0.0.1", port)), 0)
+
+    def test_exec_host_refuses_a_symlinked_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "real"), 0o700)
+            os.symlink(os.path.join(tmp, "real"), os.path.join(tmp, "link"))
+            host, _ = self.start_host(os.path.join(tmp, "link"))
+            self.assertNotEqual(host.wait(timeout=10), 0)
+            self.assertEqual(os.listdir(os.path.join(tmp, "real")), [])
+
+    def test_proxy_reaches_the_daemon_through_its_socket(self):
+        daemon = FakeDaemon()
+        self.addCleanup(daemon.close)
+        os.chmod(FAKE, 0o755)
+        with tempfile.TemporaryDirectory() as tmp:
+            server = socketserver.ThreadingUnixStreamServer(
+                os.path.join(tmp, "daemon.sock"), daemon.server.RequestHandlerClass)
+            server.daemon_threads = True
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            env = dict(os.environ, DESKTOP_MCP_SOCKET_DIR=tmp, PEEKABOO_BIN=FAKE,
+                       DESKTOP_MCP_PORT="1")
+            msgs = [{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                        "name": "set_control_context", "arguments": {"session": "S1", "purpose": "P1"}}},
+                    {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                        "name": "applescript", "arguments": {"script": "return 1"}}}]
+            p = subprocess.Popen([sys.executable, PROXY], env=env, stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            self.addCleanup(p.stdout.close)
+            self.addCleanup(p.wait)
+            self.addCleanup(p.stdin.close)
+            answers = {}
+            for m in msgs:
+                p.stdin.write(json.dumps(m) + "\n")
+                p.stdin.flush()
+                reply = json.loads(p.stdout.readline())
+                answers[reply["id"]] = reply["result"]
+            self.assertEqual(answers[2]["content"][0]["text"], "AS:return 1")
 
 
 if __name__ == "__main__":

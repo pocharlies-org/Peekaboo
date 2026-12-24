@@ -27,6 +27,9 @@ MAC="${PEEKABOO_MAC_HOST:-mac}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SHA="$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 PY=/opt/homebrew/bin/python3
+# A Mac whose daemon serves on Unix sockets has daemon.sock there; every step on the Mac
+# then has to speak to the sockets (no TCP port is open).
+SOCKETS='S="$HOME/.local/state/desktop-mcp"; if [ -S "$S/daemon.sock" ]; then export DESKTOP_MCP_SOCKET_DIR="$S"; fi'
 
 mac() { ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 "$MAC" "$@"; }
 die() { echo "FAIL: $*" >&2; exit 1; }
@@ -59,17 +62,26 @@ scp -q -o BatchMode=yes "$HERE/peekaboo_proxy.py" "$HERE/smoke_mac.py" "$HERE/ex
 STAGE="\$HOME/.local/share/peekaboo-fork/staging/$TAG"
 
 # --- 2. staged smoke -----------------------------------------------------------------
-mac "cd $STAGE && $PY smoke_mac.py --mode staged --peekaboo $STAGE/cli/peekaboo --label $TAG" \
+mac "$SOCKETS; cd $STAGE && $PY smoke_mac.py --mode staged --peekaboo $STAGE/cli/peekaboo --label $TAG" \
   || die "staged smoke $TAG"
 [ "$STAGE_ONLY" = 1 ] && { echo "STAGED_OK $TAG"; exit 0; }
 
 # --- 3. install ----------------------------------------------------------------------
 PREV=$(mac 'readlink "$HOME/.local/share/peekaboo-fork/current" 2>/dev/null || true')
-mac bash -s -- "$TAG" "$PY" "$PREV" <<'EOF' || die "install $TAG"
+mac "$SOCKETS; bash -s -- '$TAG' '$PY' '$PREV'" <<'EOF' || die "install $TAG"
 set -eu
 TAG="$1"; PY="$2"; PREV="${3:-}"
 D="$HOME/.local/share/peekaboo-fork"
-up() { /usr/bin/nc -z 127.0.0.1 "$1" >/dev/null 2>&1; }
+# A real connection, to the port or to the socket of the same server.
+up() {
+  if [ -n "${DESKTOP_MCP_SOCKET_DIR:-}" ]; then
+    n=daemon; [ "$1" = 8812 ] && n=exec
+    "$PY" -c 'import socket,sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])' \
+      "$DESKTOP_MCP_SOCKET_DIR/$n.sock" >/dev/null 2>&1
+  else
+    /usr/bin/nc -z 127.0.0.1 "$1" >/dev/null 2>&1
+  fi
+}
 # -n: replace the link itself; a plain mv onto a link to a directory would move INTO it.
 ln -sfn "staging/$TAG" "$D/current"
 LINE="$PY $D/current/exec_host.py"
@@ -96,7 +108,7 @@ EOF
 
 # --- 4. host smoke -------------------------------------------------------------------
 CUR="\$HOME/.local/share/peekaboo-fork/current"
-if ! mac "cd $CUR && $PY smoke_mac.py --mode host --label $TAG"; then
+if ! mac "$SOCKETS; cd $CUR && $PY smoke_mac.py --mode host --label $TAG"; then
   [ -n "$PREV" ] && mac "ln -sfn '$PREV' \$HOME/.local/share/peekaboo-fork/current"
   die "host smoke $TAG (current back to ${PREV:-nothing})"
 fi

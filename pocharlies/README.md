@@ -36,6 +36,14 @@ unavailable") while the plain CLI works — revisit when that is fixed upstream.
 | `deploy_mac.sh` | stage a release (checksum, signature), staged smoke, install, host smoke, stamp |
 | `UPSTREAM_VERSION` | the upstream release tag this branch is |
 
+## A Mac shared with other accounts
+
+Both ports are on loopback, so every account on the Mac reaches them. Where other users run
+code (the CI runners of `mac-build`), the daemon is started with
+`DESKTOP_MCP_SOCKET_DIR=~/.local/state/desktop-mcp`: it and `exec_host.py` then listen only
+on `daemon.sock` and `exec.sock` in that 0700 directory, and the MCP client's command is
+`ssh mac-build /usr/bin/nc -U .local/state/desktop-mcp/exec.sock`. `deploy_mac.sh` detects it.
+
 ## Daily update
 
 A timer on the x86 (`peekaboo-fork-update`, in `x86-host-runtime-pocharlies`) checks
