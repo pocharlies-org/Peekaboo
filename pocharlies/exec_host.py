@@ -5,6 +5,10 @@ Listens on 127.0.0.1:$PEEKABOO_EXEC_PORT (default 8812). Every connection gets i
 `peekaboo_proxy.py -- --allow-foreground --no-remote`, with the socket as its stdin and
 stdout. Reach it from another machine with `ssh mac /usr/bin/nc 127.0.0.1 8812`.
 
+With $DESKTOP_MCP_SOCKET_DIR (exported by the desktop-mcp daemon that starts this host) it
+listens on <dir>/exec.sock instead and on no TCP port: loopback is open to every account on
+the Mac, a 0700 directory only to its owner.
+
 Why it exists: Screen Recording and Accessibility belong to the process macOS holds
 responsible, and an SSH session never has them. The desktop-mcp daemon's app bundle
 does, and its children inherit it — so the daemon starts this host (a line in
@@ -19,6 +23,7 @@ Stdlib only.
 import os
 import socket
 import socketserver
+import stat
 import subprocess
 import sys
 import threading
@@ -27,6 +32,7 @@ PORT = int(os.environ.get("PEEKABOO_EXEC_PORT", "8812"))
 CURRENT = os.path.expanduser(os.environ.get("PEEKABOO_FORK_CURRENT",
                                             "~/.local/share/peekaboo-fork/current"))
 PEEKABOO_ARGS = ["--allow-foreground", "--no-remote"]
+SOCKET_DIR = os.environ.get("DESKTOP_MCP_SOCKET_DIR")
 
 
 def log(msg):
@@ -91,9 +97,39 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
+class UnixServer(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+
+
+def unix_server(directory):
+    """Listen on <directory>/exec.sock, reachable by this user only."""
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    info = os.lstat(directory)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise OSError("%s is not a directory owned by this user" % directory)
+    os.chmod(directory, 0o700)
+    path = os.path.join(directory, "exec.sock")
+    if os.path.lexists(path):
+        with socket.socket(socket.AF_UNIX) as probe:
+            try:
+                probe.connect(path)
+            except ConnectionRefusedError:
+                os.unlink(path)  # left by a host that is gone
+            else:
+                raise OSError("%s is already being served" % path)
+    old = os.umask(0o177)
+    try:
+        return UnixServer(path, Handler)
+    finally:
+        os.umask(old)
+
+
 def main():
-    srv = Server(("127.0.0.1", PORT), Handler)
-    log("listening on 127.0.0.1:%d, proxy from %s" % (PORT, CURRENT))
+    if SOCKET_DIR:
+        srv = unix_server(SOCKET_DIR)
+    else:
+        srv = Server(("127.0.0.1", PORT), Handler)
+    log("listening on %s, proxy from %s" % (srv.server_address, CURRENT))
     srv.serve_forever()
 
 

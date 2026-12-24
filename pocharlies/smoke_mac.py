@@ -98,7 +98,9 @@ def main():
         env = dict(os.environ, PEEKABOO_BIN=a.peekaboo)
         s = Session([sys.executable, a.proxy, "--", "--no-remote"], env)
     else:
-        s = Session(["/usr/bin/nc", "127.0.0.1", a.port], dict(os.environ))
+        sockets = os.environ.get("DESKTOP_MCP_SOCKET_DIR")
+        target = ["-U", os.path.join(sockets, "exec.sock")] if sockets else ["127.0.0.1", a.port]
+        s = Session(["/usr/bin/nc"] + target, dict(os.environ))
     try:
         init = s.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                         "clientInfo": {"name": "peekaboo-fork-smoke",

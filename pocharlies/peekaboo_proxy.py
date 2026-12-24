@@ -9,6 +9,7 @@ without touching Peekaboo:
   MCP client ──stdio──> peekaboo_proxy.py ──stdio──> `peekaboo mcp <args>`
                               │
                               └──TCP 127.0.0.1:$DESKTOP_MCP_PORT──> desktop-mcp daemon
+                                   (or $DESKTOP_MCP_SOCKET_DIR/daemon.sock, and no TCP)
                                    (applescript, set_control_context, overlay)
 
 - tools/list returns Peekaboo's tools plus the daemon's definitions for `applescript`,
@@ -37,6 +38,7 @@ import threading
 import time
 
 PORT = int(os.environ.get("DESKTOP_MCP_PORT", "8811"))
+SOCKET_DIR = os.environ.get("DESKTOP_MCP_SOCKET_DIR")
 NOTICE_SECONDS = float(os.environ.get("DESKTOP_MCP_OVERLAY_IDLE", "15"))
 # A call with no answer after this long stops renewing the notice: a lost response must
 # not keep the banner on for as long as the session lives.
@@ -78,7 +80,12 @@ class Daemon(object):
         self.next_id = 0
 
     def _connect(self):
-        s = socket.create_connection(("127.0.0.1", PORT), timeout=5)
+        if SOCKET_DIR:
+            s = socket.socket(socket.AF_UNIX)
+            s.settimeout(5)
+            s.connect(os.path.join(SOCKET_DIR, "daemon.sock"))
+        else:
+            s = socket.create_connection(("127.0.0.1", PORT), timeout=5)
         s.settimeout(None)
         self.sock, self.rfile = s, s.makefile("rb")
         self._rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
@@ -110,8 +117,8 @@ class Daemon(object):
                 except (OSError, ConnectionError, ValueError) as e:
                     self.close()
                     if attempt:
-                        raise ConnectionError("desktop-mcp daemon on 127.0.0.1:%d: %s"
-                                              % (PORT, e))
+                        raise ConnectionError("desktop-mcp daemon on %s: %s" % (
+                            SOCKET_DIR or "127.0.0.1:%d" % PORT, e))
 
     def call(self, name, args, timeout=30):
         return self.request("tools/call", {"name": name, "arguments": args}, timeout)
