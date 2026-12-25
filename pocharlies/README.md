@@ -28,7 +28,7 @@ unavailable") while the plain CLI works — revisit when that is fixed upstream.
 
 | File | What for |
 |---|---|
-| `peekaboo_proxy.py` | MCP proxy in front of `peekaboo mcp`: enforces `set_control_context` per connection, adds `applescript` and `overlay` from the [desktop-mcp](https://github.com/pocharlies-org/desktop-mcp) daemon, and shows who is using the Mac and why |
+| `peekaboo_proxy.py` | MCP proxy in front of `peekaboo mcp`: enforces `set_control_context` per connection, adds `applescript` and `overlay` from the [desktop-mcp](https://github.com/pocharlies-org/desktop-mcp) daemon, `menubar_click` (one PID, over the CLI's `menubar`), and shows who is using the Mac and why |
 | `tests/` | proxy tests against a fake `peekaboo mcp` and a fake daemon (CI) |
 | `check_contract.py` | what the proxy assumes of upstream, read from the Swift sources: tool names, `--allow-foreground`, `--no-remote`, stdio (CI) |
 | `exec_host.py` | the MCP endpoint on the Mac (127.0.0.1:8812): one proxy + `peekaboo mcp --no-remote` per connection |
