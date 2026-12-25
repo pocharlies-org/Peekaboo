@@ -4,7 +4,8 @@
 Peekaboo (https://github.com/openclaw/Peekaboo) covers screen, accessibility and input
 far better than desktop-mcp's own tools, but it has no AppleScript/JXA and no banner
 telling whoever sits at the Mac which session is driving it. This proxy adds both
-without touching Peekaboo:
+without touching Peekaboo. It also offers `menubar_click`, which Peekaboo has as a CLI
+command but not as an MCP tool:
 
   MCP client ──stdio──> peekaboo_proxy.py ──stdio──> `peekaboo mcp <args>`
                               │
@@ -46,6 +47,14 @@ NOTICE_MAX_CALL = float(os.environ.get("DESKTOP_MCP_NOTICE_MAX_CALL", "900"))
 DAEMON_TOOLS = ("applescript", "set_control_context", "overlay")
 # Peekaboo tools that neither look at nor touch the desktop.
 QUIET_TOOLS = ("permissions", "sleep", "analyze")
+# The one thing it takes is a PID: the item name comes from Peekaboo's own list, never
+# from the client.
+MENUBAR_TOOL = {
+    "name": "menubar_click",
+    "description": "Click the one menu bar status item of the application with this PID. "
+                   "Opens global UI (foreground).",
+    "inputSchema": {"type": "object", "properties": {"pid": {"type": "integer", "minimum": 1}},
+                    "required": ["pid"], "additionalProperties": False}}
 CONTEXT_REQUIRED = (
     "Call set_control_context with your actual session ID or name and a short, specific "
     "purpose before accessing the desktop. Do this on every new connection and whenever "
@@ -68,6 +77,32 @@ def find_peekaboo():
         if os.access(p, os.X_OK):
             return p
     return shutil.which("peekaboo") or "peekaboo"
+
+
+def peekaboo_cli(*args):
+    """Run the CLI itself, without a shell, and return the `data` of its JSON answer."""
+    out = subprocess.run([find_peekaboo()] + list(args) + ["--json", "--no-remote"],
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    try:
+        answer = json.loads(out.stdout)
+    except ValueError:
+        answer = {}
+    if out.returncode or not answer.get("success"):
+        raise RuntimeError("peekaboo %s %s failed: %s" % (
+            args[0], args[1], (out.stdout or out.stderr).strip()[:600]))
+    return answer.get("data") or {}
+
+
+def menubar_click(pid):
+    if type(pid) is not int or pid < 1:
+        raise ValueError("pid must be a positive integer")
+    # --include-raw-debug is what puts the owner PID of each item in the list
+    items = peekaboo_cli("menubar", "list", "--include-raw-debug").get("items") or []
+    names = [i.get("title") for i in items if i.get("rawOwnerPID") == pid]
+    if len(names) != 1 or not names[0] or names[0].startswith("-"):
+        raise ValueError("no single named menu bar item for PID %d (%d found)" % (pid, len(names)))
+    peekaboo_cli("menubar", "click", names[0], "--pid", str(pid), "--foreground", "--verify")
+    return "Clicked the menu bar item of PID %d" % pid
 
 
 class Daemon(object):
@@ -215,6 +250,16 @@ class Proxy(object):
                 self.inflight.pop(rid, None)
         self.send({"jsonrpc": "2.0", "id": rid, "result": result})
 
+    def call_menubar_click(self, rid, args):
+        try:
+            result = {"content": [{"type": "text", "text": menubar_click(args.get("pid"))}]}
+        except Exception as e:
+            result = {"isError": True, "content": [{"type": "text", "text": str(e)}]}
+        finally:
+            with self.state_lock:
+                self.inflight.pop(rid, None)
+        self.send({"jsonrpc": "2.0", "id": rid, "result": result})
+
     def prepare_tool_call(self, rid, name, args):
         if name == "set_control_context":
             context = {}
@@ -264,6 +309,10 @@ class Proxy(object):
                     threading.Thread(target=self.call_daemon_tool, daemon=True,
                                      args=(rid, name, args)).start()
                     continue
+                if name == MENUBAR_TOOL["name"]:
+                    threading.Thread(target=self.call_menubar_click, daemon=True,
+                                     args=(rid, args)).start()
+                    continue
             elif method == "initialize":
                 self.pending_init.add(rid)
             elif method == "tools/list":
@@ -294,7 +343,7 @@ class Proxy(object):
                     if isinstance(result, dict):
                         tools = result.get("tools", [])
                         if not result.get("nextCursor"):
-                            tools = tools + self.load_daemon_tools()
+                            tools = tools + [MENUBAR_TOOL] + self.load_daemon_tools()
                         result["tools"] = [
                             dict(tool, description=(tool.get("description") or "") + "\n\n" + CONTEXT_REQUIRED)
                             if tool["name"] not in QUIET_TOOLS else tool

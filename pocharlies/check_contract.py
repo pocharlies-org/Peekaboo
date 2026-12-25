@@ -17,6 +17,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS_DIR = "Core/PeekabooCore/Sources/PeekabooAgentRuntime/MCP/Tools"
 MCP_CMD_DIR = "Apps/CLI/Sources/PeekabooCLI/Commands/MCP"
+SYSTEM_CMD_DIR = "Apps/CLI/Sources/PeekabooCLI/Commands/System"
 RUNTIME_OPTS_DIR = "Apps/CLI/Sources/PeekabooCLI/Commands/Base"
 # Tools the smoke tests and the everyday use depend on.
 REQUIRED_TOOLS = {"see", "click", "type", "press", "image", "app", "window", "permissions"}
@@ -59,7 +60,7 @@ def main():
             problems.append("required Peekaboo tool gone: %s" % name)
         for name in sorted(set(proxy.QUIET_TOOLS) - tools):
             problems.append("QUIET_TOOLS names a tool Peekaboo no longer has: %s" % name)
-        for name in sorted(set(proxy.DAEMON_TOOLS) & tools):
+        for name in sorted(set(proxy.DAEMON_TOOLS + (proxy.MENUBAR_TOOL["name"],)) & tools):
             problems.append("Peekaboo now has its own '%s': it would collide with the "
                             "proxy's" % name)
 
@@ -70,6 +71,14 @@ def main():
         problems.append("`peekaboo mcp` no longer defaults to stdio (%s)" % MCP_CMD_DIR)
     if '"no-remote"' not in "\n".join(swift_sources(RUNTIME_OPTS_DIR).values()):
         problems.append("--no-remote is no longer a runtime option (%s)" % RUNTIME_OPTS_DIR)
+
+    # menubar_click drives these from the CLI
+    menubar = "\n".join(text for path, text in swift_sources(SYSTEM_CMD_DIR).items()
+                        if os.path.basename(path).startswith("MenuBar"))
+    for needed in ('commandName: "menubar"', "var includeRawDebug", "var foreground",
+                   "var verify", "var pid: Int32?"):
+        if needed not in menubar:
+            problems.append("`peekaboo menubar` lost %r (%s)" % (needed, SYSTEM_CMD_DIR))
 
     if problems:
         for p in problems:

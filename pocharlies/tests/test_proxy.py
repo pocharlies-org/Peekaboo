@@ -200,6 +200,48 @@ class ProxyWithDaemon(unittest.TestCase):
         self.assertEqual(self.c.p.wait(timeout=10), 3)
 
 
+class MenubarClick(unittest.TestCase):
+    def setUp(self):
+        self.daemon = FakeDaemon()
+        self.addCleanup(self.daemon.close)
+        log = tempfile.NamedTemporaryFile(delete=False)
+        log.close()
+        self.addCleanup(os.unlink, log.name)
+        self.log = log.name
+        os.environ["FAKE_CLI_LOG"] = self.log
+        self.addCleanup(os.environ.pop, "FAKE_CLI_LOG")
+        self.client = Client(self.daemon.port)
+        self.addCleanup(self.client.close)
+        self.client.initialize()
+
+    def click(self, pid):
+        return self.client.call("menubar_click", {"pid": pid})
+
+    def ran(self):
+        with open(self.log) as f:
+            return [json.loads(line) for line in f]
+
+    def declare(self):
+        self.client.call("set_control_context", {"session": "s1", "purpose": "menu"})
+
+    def test_needs_the_declared_context(self):
+        self.assertTrue(self.click(11)["isError"])
+        self.assertEqual(self.ran(), [])
+
+    def test_clicks_the_only_item_of_that_pid_with_a_fixed_argv(self):
+        self.declare()
+        self.assertNotIn("isError", self.click(11))
+        self.assertEqual(self.ran()[1], ["menubar", "click", "DGX", "--pid", "11", "--foreground",
+                                         "--verify", "--json", "--no-remote"])
+        self.assertTrue(self.daemon.named("overlay"))
+
+    def test_zero_or_several_items_or_a_bad_pid_click_nothing(self):
+        self.declare()
+        for pid in (22, 33, 0, "11", True):
+            self.assertTrue(self.click(pid)["isError"], pid)
+        self.assertEqual([a for a in self.ran() if a[1] == "click"], [])
+
+
 class NoticeGivesUpOnAHungCall(unittest.TestCase):
     def test_a_call_past_the_limit_stops_renewing_the_notice(self):
         daemon = FakeDaemon()
