@@ -31,6 +31,7 @@ If the notice cannot be shown, the proxy refuses new desktop calls. Stdlib only,
 """
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -79,10 +80,10 @@ def find_peekaboo():
     return shutil.which("peekaboo") or "peekaboo"
 
 
-def peekaboo_cli(*args):
+def peekaboo_cli(*args, **env):
     """Run the CLI itself, without a shell, and return the `data` of its JSON answer."""
     out = subprocess.run([find_peekaboo()] + list(args) + ["--json", "--no-remote"],
-                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, env=dict(os.environ, **env))
     try:
         answer = json.loads(out.stdout)
     except ValueError:
@@ -97,11 +98,19 @@ def menubar_click(pid):
     if type(pid) is not int or pid < 1:
         raise ValueError("pid must be a positive integer")
     # --include-raw-debug is what puts the owner PID of each item in the list
-    items = peekaboo_cli("menubar", "list", "--include-raw-debug").get("items") or []
+    # macOS 26 hands third-party status items to Control Center: only the accessibility
+    # sweep lists them under the PID that owns them
+    items = peekaboo_cli("menubar", "list", "--include-raw-debug",
+                         PEEKABOO_MENUBAR_DEEP_AX_SWEEP="1",
+                         PEEKABOO_MENUBAR_AUGMENT_AX="1").get("items") or []
     names = [i.get("title") for i in items if i.get("rawOwnerPID") == pid]
-    if len(names) != 1 or not names[0] or names[0].startswith("-"):
+    # A title can carry a live counter: click by its longest part without digits (the CLI
+    # matches part of a name, and only among this PID's items)
+    title = (names[0] or "") if len(names) == 1 else ""
+    name = max(re.split(r"\d+", title), key=len).strip(" ,.:")
+    if not name or name.startswith("-"):
         raise ValueError("no single named menu bar item for PID %d (%d found)" % (pid, len(names)))
-    peekaboo_cli("menubar", "click", names[0], "--pid", str(pid), "--foreground", "--verify")
+    peekaboo_cli("menubar", "click", name, "--pid", str(pid), "--foreground", "--verify")
     return "Clicked the menu bar item of PID %d" % pid
 
 

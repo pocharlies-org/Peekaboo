@@ -231,7 +231,7 @@ class MenubarClick(unittest.TestCase):
     def test_clicks_the_only_item_of_that_pid_with_a_fixed_argv(self):
         self.declare()
         self.assertNotIn("isError", self.click(11))
-        self.assertEqual(self.ran()[1], ["menubar", "click", "DGX", "--pid", "11", "--foreground",
+        self.assertEqual(self.ran()[1], ["menubar", "click", "tokens por segundo", "--pid", "11", "--foreground",
                                          "--verify", "--json", "--no-remote"])
         self.assertTrue(self.daemon.named("overlay"))
 
