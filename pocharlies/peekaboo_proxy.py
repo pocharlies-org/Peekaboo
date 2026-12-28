@@ -4,8 +4,8 @@
 Peekaboo (https://github.com/openclaw/Peekaboo) covers screen, accessibility and input
 far better than desktop-mcp's own tools, but it has no AppleScript/JXA and no banner
 telling whoever sits at the Mac which session is driving it. This proxy adds both
-without touching Peekaboo. It also offers `menubar_click`, which Peekaboo has as a CLI
-command but not as an MCP tool:
+without touching Peekaboo. It also offers `menubar_click`, which presses an app's status
+item through System Events:
 
   MCP client ──stdio──> peekaboo_proxy.py ──stdio──> `peekaboo mcp <args>`
                               │
@@ -31,7 +31,6 @@ If the notice cannot be shown, the proxy refuses new desktop calls. Stdlib only,
 """
 import json
 import os
-import re
 import shutil
 import socket
 import subprocess
@@ -48,8 +47,7 @@ NOTICE_MAX_CALL = float(os.environ.get("DESKTOP_MCP_NOTICE_MAX_CALL", "900"))
 DAEMON_TOOLS = ("applescript", "set_control_context", "overlay")
 # Peekaboo tools that neither look at nor touch the desktop.
 QUIET_TOOLS = ("permissions", "sleep", "analyze")
-# The one thing it takes is a PID: the item name comes from Peekaboo's own list, never
-# from the client.
+# The one thing it takes is a PID, so the script is fixed.
 MENUBAR_TOOL = {
     "name": "menubar_click",
     "description": "Click the one menu bar status item of the application with this PID. "
@@ -80,37 +78,26 @@ def find_peekaboo():
     return shutil.which("peekaboo") or "peekaboo"
 
 
-def peekaboo_cli(*args, **env):
-    """Run the CLI itself, without a shell, and return the `data` of its JSON answer."""
-    out = subprocess.run([find_peekaboo()] + list(args) + ["--json", "--no-remote"],
-                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, env=dict(os.environ, **env))
-    try:
-        answer = json.loads(out.stdout)
-    except ValueError:
-        answer = {}
-    if out.returncode or not answer.get("success"):
-        raise RuntimeError("peekaboo %s %s failed: %s" % (
-            args[0], args[1], (out.stdout or out.stderr).strip()[:600]))
-    return answer.get("data") or {}
+# System Events sees a SwiftUI status item that `peekaboo menubar click` refuses (its
+# AXIdentifier cannot be read)
+MENUBAR_SCRIPT = """tell application "System Events" to tell (first process whose unix id is %d)
+    set found to {}
+    repeat with theBar in menu bars
+        repeat with theItem in menu bar items of theBar
+            if subrole of theItem is "AXMenuExtra" then set end of found to contents of theItem
+        end repeat
+    end repeat
+    if (count of found) is not 1 then error "no single status item (" & (count of found) & " found)"
+    click item 1 of found
+end tell"""
 
 
-def menubar_click(pid):
+def menubar_click(daemon, pid):
     if type(pid) is not int or pid < 1:
         raise ValueError("pid must be a positive integer")
-    # --include-raw-debug is what puts the owner PID of each item in the list
-    # macOS 26 hands third-party status items to Control Center: only the accessibility
-    # sweep lists them under the PID that owns them
-    items = peekaboo_cli("menubar", "list", "--include-raw-debug",
-                         PEEKABOO_MENUBAR_DEEP_AX_SWEEP="1",
-                         PEEKABOO_MENUBAR_AUGMENT_AX="1").get("items") or []
-    names = [i.get("title") for i in items if i.get("rawOwnerPID") == pid]
-    # A title can carry a live counter: click by its longest part without digits (the CLI
-    # matches part of a name, and only among this PID's items)
-    title = (names[0] or "") if len(names) == 1 else ""
-    name = max(re.split(r"\d+", title), key=len).strip(" ,.:")
-    if not name or name.startswith("-"):
-        raise ValueError("no single named menu bar item for PID %d (%d found)" % (pid, len(names)))
-    peekaboo_cli("menubar", "click", name, "--pid", str(pid), "--foreground", "--verify")
+    result = daemon.call("applescript", {"script": MENUBAR_SCRIPT % pid})
+    if result.get("isError"):
+        raise RuntimeError(result["content"][0]["text"])
     return "Clicked the menu bar item of PID %d" % pid
 
 
@@ -261,7 +248,7 @@ class Proxy(object):
 
     def call_menubar_click(self, rid, args):
         try:
-            result = {"content": [{"type": "text", "text": menubar_click(args.get("pid"))}]}
+            result = {"content": [{"type": "text", "text": menubar_click(self.tool_daemon, args.get("pid"))}]}
         except Exception as e:
             result = {"isError": True, "content": [{"type": "text", "text": str(e)}]}
         finally:

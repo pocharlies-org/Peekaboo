@@ -30,18 +30,6 @@ def call(rid, params):
         {"type": "text", "text": json.dumps({"tool": params.get("name"), "args": args})}]}})
 
 
-if sys.argv[1:2] == ["menubar"]:
-    # The CLI, not the MCP server. PID 11 owns one status item, 22 owns two, the rest none.
-    with open(os.environ["FAKE_CLI_LOG"], "a") as f:
-        f.write(json.dumps(sys.argv[1:]) + "\n")
-    # As on macOS 26, the items carry their owner PID only with the accessibility sweep.
-    items = [{"title": "154 tokens por segundo", "rawOwnerPID": 11}, {"title": "A", "rawOwnerPID": 22},
-             {"title": "B", "rawOwnerPID": 22}]
-    if os.environ.get("PEEKABOO_MENUBAR_DEEP_AX_SWEEP") != "1":
-        items = [{"title": "Control Center", "rawOwnerPID": 670}]
-    print(json.dumps({"success": True, "data": {"items": items}}))
-    sys.exit(0)
-
 for line in sys.stdin:
     msg = json.loads(line)
     method, rid = msg.get("method"), msg.get("id")
