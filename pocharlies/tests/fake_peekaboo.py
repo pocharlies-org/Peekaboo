@@ -7,7 +7,6 @@ Every argv it was started with is echoed in the initialize instructions so the t
 can check what the proxy passed after `--`.
 """
 import json
-import os
 import sys
 import threading
 import time
