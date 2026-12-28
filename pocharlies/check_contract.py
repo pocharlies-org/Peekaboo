@@ -19,6 +19,7 @@ TOOLS_DIR = "Core/PeekabooCore/Sources/PeekabooAgentRuntime/MCP/Tools"
 MCP_CMD_DIR = "Apps/CLI/Sources/PeekabooCLI/Commands/MCP"
 SYSTEM_CMD_DIR = "Apps/CLI/Sources/PeekabooCLI/Commands/System"
 RUNTIME_OPTS_DIR = "Apps/CLI/Sources/PeekabooCLI/Commands/Base"
+UI_SERVICES_DIR = "Core/PeekabooAutomationKit/Sources/PeekabooAutomationKit/Services/UI"
 # Tools the smoke tests and the everyday use depend on.
 REQUIRED_TOOLS = {"see", "click", "type", "press", "image", "app", "window", "permissions"}
 
@@ -79,6 +80,10 @@ def main():
                    "var verify", "var pid: Int32?"):
         if needed not in menubar:
             problems.append("`peekaboo menubar` lost %r (%s)" % (needed, SYSTEM_CMD_DIR))
+    services = "\n".join(swift_sources(UI_SERVICES_DIR).values())
+    for needed in ("PEEKABOO_MENUBAR_DEEP_AX_SWEEP", "PEEKABOO_MENUBAR_AUGMENT_AX"):
+        if needed not in services:
+            problems.append("`menubar list` no longer reads %s (%s)" % (needed, UI_SERVICES_DIR))
 
     if problems:
         for p in problems:
