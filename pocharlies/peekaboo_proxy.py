@@ -95,7 +95,8 @@ end tell"""
 def menubar_click(daemon, pid):
     if type(pid) is not int or pid < 1:
         raise ValueError("pid must be a positive integer")
-    result = daemon.call("applescript", {"script": MENUBAR_SCRIPT % pid})
+    # The daemon must give up before our 30 s: past that the request is resent, a second click
+    result = daemon.call("applescript", {"script": MENUBAR_SCRIPT % pid, "timeout": 20})
     if result.get("isError"):
         raise RuntimeError(result["content"][0]["text"])
     return "Clicked the menu bar item of PID %d" % pid
