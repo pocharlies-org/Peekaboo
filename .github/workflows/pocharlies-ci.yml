@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   proxy:
-    runs-on: arc-k8s
+    runs-on: arc-k8s-sauvage
     env:
       PYTHONPYCACHEPREFIX: /tmp/py-cache
     steps:
